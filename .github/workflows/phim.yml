@@ -1,0 +1,113 @@
+name: Phim
+on:
+  workflow_dispatch:
+    inputs:
+      ma: {description: Mã việc, required: true}
+permissions: {contents: read, actions: read}
+jobs:
+  voice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    concurrency: {group: cucla-gemini-project, cancel-in-progress: false}
+    outputs: {ve: "${{ steps.v.outputs.ve }}", ghep: "${{ steps.v.outputs.ghep }}", cu: "${{ steps.v.outputs.cu }}"}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: vo, persist-credentials: false}
+      - uses: ./vo/.github/actions/lay-viec
+        timeout-minutes: 15
+        with: {ma: '${{ inputs.ma }}', token: '${{ secrets.KHO_TOKEN }}'}
+      - name: film-giong
+        id: v
+        env:
+          KHO_TOKEN: ${{ secrets.KHO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: bash may/buoc.sh film-giong
+  ve:
+    needs: voice
+    if: needs.voice.outputs.ve == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    continue-on-error: true
+    strategy: {fail-fast: false, matrix: {i: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: vo, persist-credentials: false}
+      - uses: ./vo/.github/actions/lay-viec
+        timeout-minutes: 15
+        with: {ma: '${{ inputs.ma }}', token: '${{ secrets.KHO_TOKEN }}', do_nghe: 'true'}
+      - name: film-ve
+        env:
+          KHO_TOKEN: ${{ secrets.KHO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash may/buoc.sh film-ve ${{ matrix.i }}
+      - uses: actions/upload-artifact@v4
+        with: {name: 'may-${{ matrix.i }}', path: goi_kin.bin, if-no-files-found: error, compression-level: 0, retention-days: 1}
+  du_bi:
+    needs: voice
+    if: needs.voice.outputs.ve == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    continue-on-error: true
+    strategy: {fail-fast: false, matrix: {j: [0, 1, 2]}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: vo, persist-credentials: false}
+      - uses: ./vo/.github/actions/lay-viec
+        timeout-minutes: 15
+        with: {ma: '${{ inputs.ma }}', token: '${{ secrets.KHO_TOKEN }}', do_nghe: 'true'}
+      - name: film-du-bi
+        id: d
+        env:
+          KHO_TOKEN: ${{ secrets.KHO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash may/buoc.sh film-du-bi ${{ matrix.j }}
+      - uses: actions/upload-artifact@v4
+        if: steps.d.outputs.may != ''
+        with: {name: 'bu-${{ steps.d.outputs.may }}-${{ matrix.j }}', path: goi_kin.bin, if-no-files-found: error, compression-level: 0, retention-days: 1}
+  film:
+    needs: voice
+    if: needs.voice.outputs.ghep == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: vo, persist-credentials: false}
+      - uses: ./vo/.github/actions/lay-viec
+        timeout-minutes: 15
+        with: {ma: '${{ inputs.ma }}', token: '${{ secrets.KHO_TOKEN }}', do_nghe: 'true'}
+      - name: film-cho
+        if: needs.voice.outputs.ve == 'true'
+        env:
+          KHO_TOKEN: ${{ secrets.KHO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash may/buoc.sh film-cho
+      - uses: actions/download-artifact@v4
+        if: needs.voice.outputs.ve == 'true'
+        with: {pattern: '{may,bu}-*', path: kin}
+      - uses: actions/download-artifact@v4
+        if: needs.voice.outputs.cu != ''
+        with: {name: 'phim-${{ needs.voice.outputs.cu }}', path: kin, run-id: '${{ needs.voice.outputs.cu }}', github-token: '${{ github.token }}'}
+      - name: film-ghep
+        env:
+          KHO_TOKEN: ${{ secrets.KHO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash may/buoc.sh film-ghep
+      - name: film-gui
+        env:
+          KHO_TOKEN: ${{ secrets.KHO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_OWNER_USER_ID: ${{ secrets.TELEGRAM_OWNER_USER_ID }}
+          TELEGRAM_LONGFORM_ARCHIVE_CHAT_ID: ${{ secrets.TELEGRAM_LONGFORM_ARCHIVE_CHAT_ID }}
+        run: bash may/buoc.sh film-gui
+      - name: film-cat
+        id: c
+        if: always()
+        env:
+          KHO_TOKEN: ${{ secrets.KHO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash may/buoc.sh film-cat
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.c.outcome == 'success'
+        with: {name: 'phim-${{ github.run_id }}', path: goi_kin.bin, if-no-files-found: error, compression-level: 0, retention-days: 7}

@@ -1,0 +1,108 @@
+name: Lô
+on:
+  workflow_dispatch:
+    inputs:
+      ma: {description: Mã việc, required: true}
+permissions: {contents: read, actions: read}
+jobs:
+  giong:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    concurrency: {group: cucla-gemini-project, cancel-in-progress: false}
+    outputs: {ok: "${{ steps.v.outputs.ok }}", ds: "${{ steps.v.outputs.ds }}"}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: vo, persist-credentials: false}
+      - uses: ./vo/.github/actions/lay-viec
+        timeout-minutes: 15
+        with: {ma: '${{ inputs.ma }}', token: '${{ secrets.KHO_TOKEN }}'}
+      - name: lo-giong
+        id: v
+        env:
+          KHO_TOKEN: ${{ secrets.KHO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: bash may/buoc.sh lo-giong
+  dung:
+    needs: giong
+    if: needs.giong.outputs.ok == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 13
+    continue-on-error: true
+    strategy: {fail-fast: false, matrix: {i: '${{ fromJSON(needs.giong.outputs.ds) }}'}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: vo, persist-credentials: false}
+      - uses: ./vo/.github/actions/lay-viec
+        timeout-minutes: 15
+        with: {ma: '${{ inputs.ma }}', token: '${{ secrets.KHO_TOKEN }}'}
+      - name: lo-dung
+        timeout-minutes: 10
+        env:
+          KHO_TOKEN: ${{ secrets.KHO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash may/buoc.sh lo-dung ${{ matrix.i }}
+      - uses: actions/upload-artifact@v4
+        with: {name: 'goi-${{ matrix.i }}', path: goi_kin.bin, if-no-files-found: error, compression-level: 0, retention-days: 7}
+      - name: lo-gui
+        timeout-minutes: 5
+        env:
+          KHO_TOKEN: ${{ secrets.KHO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: bash may/buoc.sh lo-gui ${{ matrix.i }}
+      - uses: actions/upload-artifact@v4
+        with: {name: 'da-gui-${{ matrix.i }}', path: da-gui.txt, retention-days: 7}
+  soat:
+    needs: [giong, dung]
+    if: always() && needs.giong.outputs.ok == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs: {con: '${{ steps.s.outputs.con }}'}
+    steps:
+      - id: s
+        env: {GH_TOKEN: '${{ github.token }}', DS: '${{ needs.giong.outputs.ds }}'}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --paginate --jq '.artifacts[].name' | sort -u > co.txt
+          echo "con=$(jq -c --rawfile co co.txt '($co | split("\n")) as $a | [.[] | tostring | select(("da-gui-" + .) as $n | $a | index($n) | not) | {i: ., co_goi: (("goi-" + .) as $n | $a | index($n) != null)}]' <<< "$DS")" >> "$GITHUB_OUTPUT"
+  cuu:
+    needs: [giong, soat]
+    if: always() && needs.soat.result == 'success' && needs.soat.outputs.con != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy: {fail-fast: false, matrix: {viec: '${{ fromJSON(needs.soat.outputs.con) }}'}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: vo, persist-credentials: false}
+      - uses: ./vo/.github/actions/lay-viec
+        timeout-minutes: 15
+        with: {ma: '${{ inputs.ma }}', token: '${{ secrets.KHO_TOKEN }}'}
+      - uses: actions/download-artifact@v4
+        if: matrix.viec.co_goi
+        with: {name: 'goi-${{ matrix.viec.i }}', path: kin}
+      - name: lo-mo
+        if: matrix.viec.co_goi
+        timeout-minutes: 8
+        env:
+          KHO_TOKEN: ${{ secrets.KHO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash may/buoc.sh lo-mo ${{ matrix.viec.i }}
+      - name: lo-dung
+        if: ${{ !matrix.viec.co_goi }}
+        timeout-minutes: 12
+        env:
+          KHO_TOKEN: ${{ secrets.KHO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash may/buoc.sh lo-dung ${{ matrix.viec.i }}
+      - uses: actions/upload-artifact@v4
+        if: ${{ !matrix.viec.co_goi }}
+        with: {name: 'goi-${{ matrix.viec.i }}', path: goi_kin.bin, if-no-files-found: error, compression-level: 0, retention-days: 7}
+      - name: lo-gui
+        timeout-minutes: 5
+        env:
+          KHO_TOKEN: ${{ secrets.KHO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: bash may/buoc.sh lo-gui ${{ matrix.viec.i }}
+      - uses: actions/upload-artifact@v4
+        with: {name: 'da-gui-${{ matrix.viec.i }}', path: da-gui.txt, retention-days: 7}
