@@ -6,7 +6,6 @@ on:
 permissions: {contents: read, actions: read}
 jobs:
   viec:
-    concurrency: {group: viec, cancel-in-progress: false}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
