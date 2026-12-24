@@ -1,0 +1,30 @@
+name: Nhận việc
+on:
+  schedule:
+    - cron: '4-59/10 * * * *'
+  workflow_dispatch:
+permissions: {contents: read}
+concurrency: {group: nhan, cancel-in-progress: false}
+jobs:
+  nhan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - id: c
+        env: {T: '${{ secrets.KHO_TOKEN }}'}
+        run: |
+          m=$(curl -s -o /tmp/cho.json -w '%{http_code}' -H "Authorization: Bearer $T" "https://api.github.com/repos/cuclastudio-svg/cucla-studio/contents/cho?ref=hang-doi")
+          case "$m" in 200) n=$(jq '[.[]|select(.name|endswith(".json"))]|length' /tmp/cho.json) ;; 404) n=0 ;; *) echo "Không hỏi được ($m)"; exit 1 ;; esac
+          [ "$n" -gt 0 ] && co=true || co=false; echo "co=$co" >> "$GITHUB_OUTPUT"; echo "Có việc: $co"
+      - if: steps.c.outputs.co == 'true'
+        uses: actions/checkout@v4
+        with: {path: vo, persist-credentials: false}
+      - if: steps.c.outputs.co == 'true'
+        uses: ./vo/.github/actions/lay-viec
+        timeout-minutes: 10
+        with: {ma: main, token: '${{ secrets.KHO_TOKEN }}', nhe: 'true'}
+      - if: steps.c.outputs.co == 'true'
+        env:
+          KHO_TOKEN: ${{ secrets.KHO_TOKEN }}
+          GH_TOKEN: ${{ secrets.KHO_TOKEN }}
+        run: bash may/buoc.sh viec nhan
