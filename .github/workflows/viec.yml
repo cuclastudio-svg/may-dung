@@ -1,0 +1,41 @@
+name: Việc
+on:
+  workflow_dispatch:
+    inputs:
+      ma: {description: Mã việc, required: true}
+permissions: {contents: read, actions: read}
+jobs:
+  viec:
+    concurrency: {group: viec, cancel-in-progress: false}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: vo, persist-credentials: false}
+      - uses: ./vo/.github/actions/lay-viec
+        timeout-minutes: 10
+        with: {ma: '${{ inputs.ma }}', token: '${{ secrets.KHO_TOKEN }}', nhe: 'true'}
+      - uses: actions/setup-node@v4
+        with: {node-version: '24'}
+      - name: viec
+        env:
+          KHO_TOKEN: ${{ secrets.KHO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          FB_APP_ID: ${{ secrets.FB_APP_ID }}
+          FB_APP_SECRET: ${{ secrets.FB_APP_SECRET }}
+          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+          PAIR_CODE: ${{ secrets.PAIR_CODE }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_OWNER_USER_ID: ${{ secrets.TELEGRAM_OWNER_USER_ID }}
+          TH_APP_ID: ${{ secrets.TH_APP_ID }}
+          TH_APP_SECRET: ${{ secrets.TH_APP_SECRET }}
+          TT_CLIENT_KEY: ${{ secrets.TT_CLIENT_KEY }}
+          TT_CLIENT_SECRET: ${{ secrets.TT_CLIENT_SECRET }}
+          TT_OPEN_ID: ${{ secrets.TT_OPEN_ID }}
+          YT_CHANNEL_ID: ${{ secrets.YT_CHANNEL_ID }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+        run: bash may/buoc.sh viec

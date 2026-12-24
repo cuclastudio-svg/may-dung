@@ -1,29 +1,34 @@
 name: Lấy việc
 description: Lấy phần làm việc từ kho riêng về máy, không in gì ra nhật ký công khai.
 inputs:
-  ma: {description: Mã việc, required: true}
+  ma: {description: 'Mã việc; "main" = việc theo lịch, lấy bản mới nhất', required: true}
   token: {description: Khóa kho riêng, required: true}
   do_nghe: {description: 'true = cài đồ dựng', default: 'false'}
+  nhe: {description: 'true = việc nhẹ, không cần giọng', default: 'false'}
 runs:
   using: composite
   steps:
     - shell: bash
-      env: {MA: '${{ inputs.ma }}', KHO_TOKEN: '${{ inputs.token }}', KHO: cuclastudio-svg/cucla-studio}
+      env: {MA: '${{ inputs.ma }}', NHE: '${{ inputs.nhe }}', KHO_TOKEN: '${{ inputs.token }}', KHO: cuclastudio-svg/cucla-studio}
       run: |
-        [[ "$MA" =~ ^[a-z0-9]{8,40}$ ]] || { echo "Mã việc sai"; exit 1; }
+        [[ "$MA" == main || "$MA" =~ ^[a-z0-9]{8,40}$ ]] || { echo "Mã việc sai"; exit 1; }
         {
           set -e
           D="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$KHO_TOKEN" | base64 -w0)"; echo "::add-mask::${D##* }" >&3
           lay() { git init -q "$1"; git -C "$1" config http.https://github.com/.extraheader "$D"; git -C "$1" remote add origin "https://github.com/$KHO.git"
                   for i in 1 2 3; do git -C "$1" fetch -q --depth 1 origin "$2" && break; sleep $((i*4)); done; git -C "$1" checkout -q -f -B "$3" FETCH_HEAD; }
-          lay "$RUNNER_TEMP/hang" hang-doi hang-doi; cp "$RUNNER_TEMP/hang/viec/$MA.json" "$RUNNER_TEMP/viec.json"; rm -rf "$RUNNER_TEMP/hang"
-          SHA=$(jq -er '.sha|select(test("^[0-9a-f]{40}$"))' "$RUNNER_TEMP/viec.json")
-          lay . "$SHA" lam; lay voice-bank voice-bank voice-bank
+          if [ "$MA" = main ]; then echo '{"ma":"lich"}' > "$RUNNER_TEMP/viec.json"; SHA=main
+          else
+            lay "$RUNNER_TEMP/hang" hang-doi hang-doi; cp "$RUNNER_TEMP/hang/viec/$MA.json" "$RUNNER_TEMP/viec.json"; rm -rf "$RUNNER_TEMP/hang"
+            SHA=$(jq -er '.sha|select(test("^[0-9a-f]{40}$"))' "$RUNNER_TEMP/viec.json")
+          fi
+          lay . "$SHA" lam; [ "$NHE" = true ] || lay voice-bank voice-bank voice-bank
         } 3>&1 > "$RUNNER_TEMP/lay.log" 2>&1 || { echo "Không lấy được việc"; exit 1; }
         echo "Đã lấy việc"
     - uses: actions/setup-python@v5
       with: {python-version: '3.12'}
-    - uses: actions/cache@v4
+    - if: inputs.nhe != 'true'
+      uses: actions/cache@v4
       with: {path: ~/.cache/huggingface, key: whisper-small-v1}
     - if: inputs.do_nghe == 'true'
       uses: actions/cache@v4
